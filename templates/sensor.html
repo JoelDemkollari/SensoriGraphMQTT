@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Sensor Dashboard</title>
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+      canvas {
+        max-width: 700px;
+        max-height: 400px;
+      }
+    </style>
+  </head>
+
+  <body>
+    <h1>Dashboard Sensore - {{ sensor_label }}</h1>
+
+    <h3>Dati grezzi (MQTT)</h3>
+    <pre id="raw">---</pre>
+
+    <h3>Dati formattati</h3>
+    <p id="formatted">---</p>
+
+    <h3>Grafico in tempo reale</h3>
+    <canvas id="sensorChart"></canvas>
+
+    <script>
+      const SENSOR_ID = "{{ sensor_id }}";
+      const SENSOR_LABEL = "{{ sensor_label }}";
+      const UNIT = "{{ unit }}";
+
+      const MAX_POINTS = 10;
+
+      const ws = new WebSocket("ws://localhost:8888/ws");
+
+      const raw = document.getElementById("raw");
+      const formatted = document.getElementById("formatted");
+
+      /* GRAFICO */
+      const ctx = document.getElementById("sensorChart").getContext("2d");
+
+      const chartData = {
+        labels: [],
+        datasets: [
+          {
+            label: `${SENSOR_LABEL} (${UNIT})`,
+            data: [],
+            borderColor: "rgb(75, 192, 192)",
+            backgroundColor: "rgba(75, 192, 192, 0.2)",
+            tension: 0.3,
+          },
+        ],
+      };
+
+      const sensorChart = new Chart(ctx, {
+        type: "line",
+        data: chartData,
+        options: {
+          animation: false,
+          responsive: true,
+          scales: {
+            y: {
+              beginAtZero: false,
+            },
+          },
+        },
+      });
+
+      /*  WebSocket  */
+      ws.onopen = () => {
+        console.log("WebSocket aperto");
+
+        ws.send(
+          JSON.stringify({
+            action: "subscribe",
+            sensor: SENSOR_ID,
+          })
+        );
+      };
+
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+
+        if (msg.type !== "sensor") return;
+        if (msg.sensor !== SENSOR_ID) return;
+
+        const data = msg.data;
+        const value = Number(data.value);
+        const time = new Date().toLocaleTimeString();
+
+        raw.textContent = JSON.stringify(data, null, 2);
+        formatted.textContent = `${SENSOR_LABEL}: ${value} ${UNIT} (ore ${time})`;
+
+        chartData.labels.push(time);
+        chartData.datasets[0].data.push(value);
+
+        if (chartData.labels.length > MAX_POINTS) {
+          chartData.labels.shift();
+          chartData.datasets[0].data.shift();
+        }
+
+        sensorChart.update();
+      };
+
+      ws.onclose = () => {
+        console.log("WebSocket chiuso");
+      };
+    </script>
+  </body>
+</html>
